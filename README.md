@@ -97,23 +97,25 @@ No external dependencies, no leaked subprocesses, and `logrotate` is handled cor
 
 ---
 
-### Docker socket access without hardcoding GID
+### Host file access without hardcoding GIDs
 
-The exporter needs read access to `/var/run/docker.sock`. Running the container as root or `chmod 666` on the socket are the easy options — both are security anti-patterns.
+The exporter needs read access to two restricted host resources: `/var/run/docker.sock` (owned by the `docker` group) and `/var/log/auth.log` (mode `640`, owned by `syslog:adm`). Running as root or loosening permissions on either file are the easy options — both are security anti-patterns.
 
-Instead: the container runs as a non-root user (`appuser`, UID 1001), and the host's `docker` group GID is injected at runtime via `.env`:
+Instead, the container runs as a non-root user (`appuser`, UID 1001) and the relevant group GIDs are injected at runtime via `.env`:
 
 ```bash
 DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)
+ADM_GID=$(stat -c '%g' /var/log/auth.log)
 ```
 
 ```yaml
 # docker-compose.yml
 group_add:
   - "${DOCKER_GID}"
+  - "${ADM_GID}"
 ```
 
-The container gets exactly the permissions it needs, nothing more. It also works across different host configurations where the GID varies.
+The container gets exactly the permissions it needs, nothing more. Reading GIDs at setup time rather than hardcoding them means the configuration survives across different host distributions where group IDs may differ.
 
 ---
 
@@ -178,8 +180,9 @@ cd homelab/ubuntu-monitoring
 # 2. Create .env from the template
 cp .env.example .env
 
-# 3. Set the docker group GID and Grafana password
+# 3. Set required GIDs and Grafana password
 echo "DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)" >> .env
+echo "ADM_GID=$(stat -c '%g' /var/log/auth.log)" >> .env
 echo "GF_ADMIN_PASSWORD=your_password_here" >> .env
 
 # 4. Start the stack

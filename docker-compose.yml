@@ -26,10 +26,12 @@ services:
       - EXPORTER_LOG_LEVEL=INFO
       - EXPORTER_SCRAPE_INTERVAL=15
       - EXPORTER_PORT=8000
-    # DOCKER_GID is read from .env — set it with:
-    #   echo "DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)" > .env
+    # DOCKER_GID and ADM_GID are read from .env — set them with:
+    #   echo "DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)" >> .env
+    #   echo "ADM_GID=$(stat -c '%g' /var/log/auth.log)" >> .env
     group_add:
       - "${DOCKER_GID:-999}"
+      - "${ADM_GID:-4}"
     restart: unless-stopped
 
   prometheus:
