@@ -1,0 +1,73 @@
+# Remove the 'version' field warning — it's obsolete in modern Docker Compose
+
+networks:
+  monitoring:
+    driver: bridge
+
+volumes:
+  prometheus_data:
+  grafana_data:
+
+services:
+  prometheus-exporter:
+    build:
+      context: .
+      dockerfile: exporter/Dockerfile
+    container_name: homelab-exporter
+    networks:
+      - monitoring
+    ports:
+      - "8000:8000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /:/host_fs:ro,rslave
+      - /var/log/auth.log:/host_logs/auth.log:ro
+    environment:
+      - EXPORTER_LOG_LEVEL=INFO
+      - EXPORTER_SCRAPE_INTERVAL=15
+      - EXPORTER_PORT=8000
+    # DOCKER_GID is read from .env — set it with:
+    #   echo "DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)" > .env
+    group_add:
+      - "${DOCKER_GID:-999}"
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.51.2
+    container_name: homelab-prometheus
+    networks:
+      - monitoring
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=30d"
+      - "--web.console.libraries=/etc/prometheus/console_libraries"
+      - "--web.console.templates=/etc/prometheus/consoles"
+      - "--web.enable-lifecycle"
+    restart: unless-stopped
+    depends_on:
+      - prometheus-exporter
+
+  grafana:
+    image: grafana/grafana:10.4.2
+    container_name: homelab-grafana
+    networks:
+      - monitoring
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GF_ADMIN_PASSWORD}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/etc/grafana/provisioning/dashboards/homelab.json
+    restart: unless-stopped
+    depends_on:
+      - prometheus
